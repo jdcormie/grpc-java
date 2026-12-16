@@ -23,11 +23,8 @@ import android.net.LocalSocketAddress.Namespace;
 import io.grpc.ExperimentalApi;
 import io.grpc.InsecureServerCredentials;
 import io.grpc.ServerBuilder;
-import io.grpc.ServerCredentials;
-import java.lang.reflect.InvocationTargetException;
+import io.grpc.okhttp.OkHttpServerBuilder;
 import java.net.SocketAddress;
-import javax.annotation.Nullable;
-import javax.net.ServerSocketFactory;
 
 /**
  * Builds a gRPC server that listens on an Android Unix domain socket, the counterpart of {@link
@@ -42,7 +39,7 @@ import javax.net.ServerSocketFactory;
  *     .start();
  * }</pre>
  *
- * <p>Currently requires {@code grpc-okhttp} at runtime. Only plaintext is supported ({@link
+ * <p>Only plaintext is supported ({@link
  * io.grpc.ServerCall#getSecurityLevel()} is {@link io.grpc.SecurityLevel#NONE}). Only {@link
  * Namespace#ABSTRACT} is supported. Once started, {@link io.grpc.Server#getPort()} returns
  * {@code -1}, and {@link io.grpc.Server#getListenSockets()} and {@link
@@ -90,19 +87,6 @@ import javax.net.ServerSocketFactory;
  */
 @ExperimentalApi("A stopgap. Not intended to be stabilized")
 public final class UdsServerBuilder {
-  @Nullable
-  @SuppressWarnings("rawtypes")
-  private static final Class<? extends ServerBuilder> OKHTTP_SERVER_BUILDER_CLASS = findOkHttp();
-
-  @SuppressWarnings("rawtypes")
-  private static Class<? extends ServerBuilder> findOkHttp() {
-    try {
-      return Class.forName("io.grpc.okhttp.OkHttpServerBuilder").asSubclass(ServerBuilder.class);
-    } catch (ClassNotFoundException e) {
-      return null;
-    }
-  }
-
   /**
    * Returns a server builder that will listen on the UDS endpoint specified by {@code path}.
    *
@@ -113,43 +97,17 @@ public final class UdsServerBuilder {
    * @param namespace the namespace {@code path} belongs to; only {@link Namespace#ABSTRACT} is
    *     supported
    * @throws IllegalArgumentException if {@code namespace} is not {@link Namespace#ABSTRACT}
-   * @throws UnsupportedOperationException if {@code grpc-okhttp} is not available at runtime
    */
   public static ServerBuilder<?> forPath(String path, Namespace namespace) {
     checkNotNull(path, "path");
     checkNotNull(namespace, "namespace");
     checkArgument(
         namespace == Namespace.ABSTRACT, "Only Namespace.ABSTRACT is supported, not %s", namespace);
-    return forAddress(UdsSocketAddress.forAbstractName(path));
-  }
-
-  private static ServerBuilder<?> forAddress(UdsSocketAddress address) {
-    if (OKHTTP_SERVER_BUILDER_CLASS == null) {
-      throw new UnsupportedOperationException("OkHttpServerBuilder not found on the classpath");
-    }
-    try {
-      // TLS is unsupported because Conscrypt assumes the platform Socket implementation to improve
-      // performance by using the file descriptor directly.
-      Object o = OKHTTP_SERVER_BUILDER_CLASS
-          .getMethod("forPort", SocketAddress.class, ServerCredentials.class)
-          .invoke(null, address, InsecureServerCredentials.create());
-      ServerBuilder<?> builder = OKHTTP_SERVER_BUILDER_CLASS.cast(o);
-      OKHTTP_SERVER_BUILDER_CLASS
-          .getMethod("socketFactory", ServerSocketFactory.class)
-          .invoke(builder, UdsServerSocketFactory.create());
-      return builder;
-    } catch (IllegalAccessException | NoSuchMethodException e) {
-      throw new UnsupportedOperationException("Failed to create OkHttpServerBuilder", e);
-    } catch (InvocationTargetException e) {
-      Throwable cause = e.getCause();
-      if (cause instanceof RuntimeException) {
-        throw (RuntimeException) cause;
-      }
-      if (cause instanceof Error) {
-        throw (Error) cause;
-      }
-      throw new AssertionError(e);
-    }
+    // TLS is unsupported because Conscrypt assumes the platform Socket implementation to improve
+    // performance by using the file descriptor directly.
+    return OkHttpServerBuilder.forPort(
+            UdsSocketAddress.forAbstractName(path), InsecureServerCredentials.create())
+        .socketFactory(UdsServerSocketFactory.create());
   }
 
   private UdsServerBuilder() {}
