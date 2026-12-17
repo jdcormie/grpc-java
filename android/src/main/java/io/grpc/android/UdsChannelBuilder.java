@@ -17,14 +17,11 @@
 package io.grpc.android;
 
 import android.net.LocalSocketAddress.Namespace;
-import io.grpc.ChannelCredentials;
 import io.grpc.ExperimentalApi;
 import io.grpc.InsecureChannelCredentials;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.internal.GrpcUtil;
-import java.lang.reflect.InvocationTargetException;
-import javax.annotation.Nullable;
-import javax.net.SocketFactory;
+import io.grpc.okhttp.OkHttpChannelBuilder;
 
 /**
  * Creates a UDS channel by passing in a specialized SocketFactory into an OkHttpChannelBuilder. The
@@ -43,21 +40,6 @@ import javax.net.SocketFactory;
  */
 @ExperimentalApi("A stopgap. Not intended to be stabilized")
 public final class UdsChannelBuilder {
-  @Nullable
-  @SuppressWarnings("rawtypes")
-  private static final Class<? extends ManagedChannelBuilder> OKHTTP_CHANNEL_BUILDER_CLASS =
-      findOkHttp();
-
-  @SuppressWarnings("rawtypes")
-  private static Class<? extends ManagedChannelBuilder> findOkHttp() {
-    try {
-      return Class.forName("io.grpc.okhttp.OkHttpChannelBuilder")
-          .asSubclass(ManagedChannelBuilder.class);
-    } catch (ClassNotFoundException e) {
-      return null;
-    }
-  }
-
   /**
    * Returns a channel to the UDS endpoint specified by the file-path.
    *
@@ -65,31 +47,15 @@ public final class UdsChannelBuilder {
    * @param namespace the type of the namespace that the path belongs to.
    */
   public static ManagedChannelBuilder<?> forPath(String path, Namespace namespace) {
-    if (OKHTTP_CHANNEL_BUILDER_CLASS == null) {
-      throw new UnsupportedOperationException("OkHttpChannelBuilder not found on the classpath");
-    }
-    try {
-      // Target 'dns:///127.0.0.1' is unused, but necessary as an argument for OkHttpChannelBuilder.
-      // An IP address is used instead of localhost to avoid a DNS lookup (see #11442). This should
-      // work even if IPv4 is unavailable, as the DNS resolver doesn't need working IPv4 to parse an
-      // IPv4 address. Unavailable IPv4 fails when we connect(), not at resolution time.
-      // TLS is unsupported because Conscrypt assumes the platform Socket implementation to improve
-      // performance by using the file descriptor directly.
-      Object o = OKHTTP_CHANNEL_BUILDER_CLASS
-          .getMethod("forTarget", String.class, ChannelCredentials.class)
-          .invoke(null, "dns:///127.0.0.1", InsecureChannelCredentials.create());
-      ManagedChannelBuilder<?> builder = OKHTTP_CHANNEL_BUILDER_CLASS.cast(o);
-      OKHTTP_CHANNEL_BUILDER_CLASS
-          .getMethod("socketFactory", SocketFactory.class)
-          .invoke(builder, new UdsSocketFactory(path, namespace));
-      return builder.proxyDetector(GrpcUtil.NOOP_PROXY_DETECTOR);
-    } catch (IllegalAccessException e) {
-      throw new RuntimeException("Failed to create OkHttpChannelBuilder", e);
-    } catch (NoSuchMethodException e) {
-      throw new RuntimeException("Failed to create OkHttpChannelBuilder", e);
-    } catch (InvocationTargetException e) {
-      throw new RuntimeException("Failed to create OkHttpChannelBuilder", e);
-    }
+    // Target 'dns:///127.0.0.1' is unused, but necessary as an argument for OkHttpChannelBuilder.
+    // An IP address is used instead of localhost to avoid a DNS lookup (see #11442). This should
+    // work even if IPv4 is unavailable, as the DNS resolver doesn't need working IPv4 to parse an
+    // IPv4 address. Unavailable IPv4 fails when we connect(), not at resolution time.
+    // TLS is unsupported because Conscrypt assumes the platform Socket implementation to improve
+    // performance by using the file descriptor directly.
+    return OkHttpChannelBuilder.forTarget("dns:///127.0.0.1", InsecureChannelCredentials.create())
+        .socketFactory(new UdsSocketFactory(path, namespace))
+        .proxyDetector(GrpcUtil.NOOP_PROXY_DETECTOR);
   }
 
   private UdsChannelBuilder() {}

@@ -25,11 +25,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 
-/**
- * Unit tests for {@link UdsServerBuilder}. The {@code grpc-okhttp}-absent {@link
- * UnsupportedOperationException} case is left untested here because {@code grpc-okhttp} is on the
- * test classpath and hiding it inside Robolectric's sandbox classloader is fragile.
- */
+/** Unit tests for {@link UdsServerBuilder}. */
 @RunWith(RobolectricTestRunner.class)
 public final class UdsServerBuilderTest {
 
